@@ -2051,7 +2051,7 @@ function BatonSwim:_findReturnZone()
 	if not model then return end
 	for _, child in pairs(model:GetDescendants()) do
 		local name = string.lower(child.Name)
-		if child:IsA("BasePart") and (string.find(name, "return") or string.find(name, "drop") or string.find(name, "finish") or string.find(name, "goal") or string.find(name, "deliver")) then
+		if child:IsA("BasePart") and (string.find(name, "return") or string.find(name, "drop") or string.find(name, "finish") or string.find(name, "goal") or string.find(name, "deliver") or string.find(name, "deposit") or string.find(name, "start") or string.find(name, "begin") or string.find(name, "end")) then
 			self._returnZone = child
 			return
 		end
@@ -2152,6 +2152,8 @@ function BatonSwim:_doRound()
 	end
 	if not myBaton then return end
 
+	local preGrabPos = root.CFrame
+
 	root.CFrame = myBaton.main.CFrame * CFrame.new(0, 2, 0)
 	task.wait(0.3)
 	self:_grabBaton(root, myBaton)
@@ -2164,25 +2166,7 @@ function BatonSwim:_doRound()
 	end
 	if not self.Running then return end
 
-	local returned = false
-	if self._returnZone then
-		root.CFrame = self._returnZone.CFrame * CFrame.new(0, 3, 0)
-		task.wait(0.3)
-		pcall(function() firetouchinterest(root, self._returnZone, 0) end)
-		task.wait(0.05)
-		pcall(function() firetouchinterest(root, self._returnZone, 1) end)
-		task.wait(0.1)
-		for _, desc in pairs(self._returnZone:GetDescendants()) do
-			if desc:IsA("ProximityPrompt") then pcall(function() fireproximityprompt(desc) end) end
-			if desc:IsA("ClickDetector") then pcall(function() fireclickdetector(desc) end) end
-		end
-		returned = true
-	end
-	if not returned and self._startPos then
-		root.CFrame = self._startPos
-		task.wait(0.5)
-	end
-
+	root.CFrame = preGrabPos
 	task.wait(1)
 end
 
