@@ -952,6 +952,7 @@ function Potionology.new()
 	self.Running = false
 	self._connections = {}
 	self._sequence = {}
+	self._roundId = 0
 	return self
 end
 
@@ -967,16 +968,30 @@ function Potionology:Start(detector)
 	local conn = remote.OnClientEvent:Connect(function(action, data)
 		if not self.Running then return end
 		if action == "StartRound" and data then
+			self._roundId = self._roundId + 1
 			self._sequence = data
-			self:_playRound()
+			self:_playRound(self._roundId)
 		end
 	end)
 	table.insert(self._connections, conn)
 end
 
-function Potionology:_playRound()
+function Potionology:_getRecipeImage()
+	local gui = PlayerGui:FindFirstChild("RH4Classes")
+	if not gui then return nil end
+	local pg = gui:FindFirstChild("PotionologyGame")
+	if not pg then return nil end
+	local recipe = pg:FindFirstChild("recipe")
+	if not recipe then return nil end
+	local btn1 = recipe:FindFirstChild("Button1")
+	if not btn1 then return nil end
+	return btn1.Image
+end
+
+function Potionology:_playRound(roundId)
 	task.spawn(function()
 		task.wait(0.5)
+		if roundId ~= self._roundId then return end
 		local gui = PlayerGui:FindFirstChild("RH4Classes")
 		if not gui then return end
 		local pg = gui:FindFirstChild("PotionologyGame")
@@ -984,25 +999,37 @@ function Potionology:_playRound()
 		local buttons = pg:FindFirstChild("buttons")
 		if not buttons then return end
 
-		for _, potionIndex in ipairs(self._sequence) do
+		local seq = self._sequence
+		for i, potionIndex in ipairs(seq) do
 			if not self.Running then return end
+			if roundId ~= self._roundId then return end
 			local targetImage = PotionImages[potionIndex]
 			if not targetImage then continue end
 
+			local recipeImg = self:_getRecipeImage()
+			if recipeImg and recipeImg ~= targetImage then
+				targetImage = recipeImg
+			end
+
 			for _, btn in pairs(buttons:GetChildren()) do
 				if btn:IsA("ImageButton") and btn.Image == targetImage then
-					local ok, _ = pcall(function() firesignal(btn.MouseButton1Click) end)
-					if not ok then pcall(function() btn.MouseButton1Click:Fire() end) end
+					pcall(function() firesignal(btn.MouseButton1Click) end)
 					break
 				end
 			end
-			task.wait(0.3)
+
+			for waitTick = 1, 10 do
+				task.wait(0.1)
+				local nextImg = self:_getRecipeImage()
+				if not nextImg or nextImg ~= targetImage then break end
+			end
 		end
 	end)
 end
 
 function Potionology:Stop()
 	self.Running = false
+	self._roundId = self._roundId + 1
 	for _, conn in ipairs(self._connections) do conn:Disconnect() end
 	table.clear(self._connections)
 	self._sequence = {}
