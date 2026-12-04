@@ -1889,6 +1889,116 @@ function Breakfast:_doBreakfast()
 		if self:_clickGreenConfirm() then break end
 		task.wait(0.3)
 	end
+	task.wait(0.5)
+
+	if not self.Running then return end
+	self:_sitAndEat()
+	task.wait(0.5)
+
+	if not self.Running then return end
+	self:_returnTray()
+end
+
+function Breakfast:_findEatTable()
+	local searchAreas = {}
+	local caf = workspace:FindFirstChild("Cafeteria")
+	if caf then table.insert(searchAreas, caf) end
+	for _, child in pairs(workspace:GetChildren()) do
+		local n = string.lower(child.Name)
+		if string.find(n, "breakfast") or string.find(n, "cafe") or string.find(n, "dining") then
+			table.insert(searchAreas, child)
+		end
+	end
+	table.insert(searchAreas, workspace)
+	for _, area in pairs(searchAreas) do
+		for _, desc in pairs(area:GetDescendants()) do
+			if (desc:IsA("Seat") or desc:IsA("VehicleSeat")) and not desc.Occupant then
+				return desc
+			end
+		end
+		if area == workspace then break end
+	end
+	return nil
+end
+
+function Breakfast:_clickFood()
+	for _, gui in pairs(PlayerGui:GetChildren()) do
+		if not gui:IsA("ScreenGui") or not gui.Enabled then continue end
+		for _, desc in pairs(gui:GetDescendants()) do
+			if not desc:IsA("GuiObject") or not desc.Visible then continue end
+			if desc:IsA("TextButton") or desc:IsA("ImageButton") then
+				local name = string.lower(desc.Name)
+				local txt = desc:IsA("TextButton") and string.lower(desc.Text) or ""
+				if string.find(name, "bite") or string.find(name, "eat") or string.find(name, "food")
+					or string.find(txt, "bite") or string.find(txt, "eat")
+					or string.find(name, "yogurt") or string.find(name, "dish") then
+					pcall(function() firesignal(desc.MouseButton1Click) end)
+					return true
+				end
+			end
+		end
+	end
+	return false
+end
+
+function Breakfast:_sitAndEat()
+	local root, hum = self:_getRoot()
+	if not root or not hum then return end
+
+	local seat = self:_findEatTable()
+	if seat then
+		root.CFrame = seat.CFrame * CFrame.new(0, 2, 0)
+		task.wait(0.3)
+		pcall(function() seat:Sit(hum) end)
+		task.wait(0.5)
+	end
+
+	for _ = 1, 30 do
+		if not self.Running then return end
+		if not self:_clickFood() then break end
+		task.wait(0.8)
+	end
+
+	if hum.Sit then hum.Jump = true end
+	task.wait(0.3)
+end
+
+function Breakfast:_returnTray()
+	local root = self:_getRoot()
+	if not root then return end
+
+	local traySurface = nil
+	pcall(function()
+		for _, v in next, getnilinstances() do
+			if v.ClassName == "Part" and v.Name == "PlacedTraySurface" then
+				traySurface = v
+				break
+			end
+		end
+	end)
+
+	if not traySurface then
+		local caf = workspace:FindFirstChild("Cafeteria")
+		if caf then
+			traySurface = caf:FindFirstChild("PlacedTraySurface", true)
+		end
+	end
+	if not traySurface then
+		traySurface = workspace:FindFirstChild("PlacedTraySurface", true)
+	end
+
+	if traySurface then
+		root.CFrame = traySurface.CFrame * CFrame.new(0, 3, 0)
+		task.wait(0.3)
+		pcall(function() firetouchinterest(root, traySurface, 0) end)
+		task.wait(0.1)
+		pcall(function() firetouchinterest(root, traySurface, 1) end)
+		task.wait(0.5)
+		local pp = traySurface:FindFirstChildOfClass("ProximityPrompt")
+		if pp then pcall(function() fireproximityprompt(pp) end) end
+		local cd = traySurface:FindFirstChildOfClass("ClickDetector")
+		if cd then pcall(function() fireclickdetector(cd) end) end
+	end
 end
 
 function Breakfast:Stop()
