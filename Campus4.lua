@@ -3115,7 +3115,7 @@ end
 
 local function isPlayTime()
 	local t = Lighting.ClockTime
-	return t >= 8 and t < 15.5
+	return t >= 8 and t < 17
 end
 
 local hopBtn
@@ -3171,7 +3171,7 @@ end)
 
 local _timeHopEnabled = false
 GeneralSec:Toggle({
-	Name = "Time Hop (8AM-3:30PM)",
+	Name = "Time Hop (8AM-5PM)",
 	Flag = "TimeHop",
 	Default = false,
 	Callback = function(v)
