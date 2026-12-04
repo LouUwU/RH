@@ -2639,7 +2639,7 @@ function Basketball:_doRound()
 	local toHoop = (hoopPos - rootPos)
 	local horizontal = Vector3.new(toHoop.X, 0, toHoop.Z).Unit
 	local right = Vector3.new(-horizontal.Z, 0, horizontal.X)
-	local aimPos = hoopPos + right * -1.5
+	local aimPos = hoopPos + right * 1.5
 	local toAim = (aimPos - rootPos)
 	local dist = toAim.Magnitude
 	local arc = math.clamp(dist / 40, 0.4, 1.4)
@@ -2940,6 +2940,24 @@ function AutoGO:SetEnabled(enabled)
 	if enabled and not self.Running then self:_loop() end
 end
 
+function AutoGO:_isPassingPeriod()
+	local rh4 = PlayerGui:FindFirstChild("RH4Classes")
+	if not rh4 then return false end
+	local ann = rh4:FindFirstChild("AnnouncementFrame")
+	if not ann then return false end
+	local label = ann:FindFirstChild("CurrentClass")
+	if not label then return false end
+	return string.find(label.Text, "Passing", 1, true) ~= nil
+end
+
+function AutoGO:_tpToLocker()
+	local net = ReplicatedStorage:FindFirstChild("RH4LockerNetwork")
+	if not net then return end
+	local tp = net:FindFirstChild("TeleportToLocker")
+	if not tp then return end
+	pcall(function() tp:FireServer() end)
+end
+
 function AutoGO:_loop()
 	if self.Running then return end
 	self.Running = true
@@ -2957,6 +2975,10 @@ function AutoGO:_loop()
 						if btnVisible then
 							if not self._clicked then
 								self._clicked = true
+								if self:_isPassingPeriod() then
+									self:_tpToLocker()
+									task.wait(3)
+								end
 								local remote = ReplicatedStorage:FindFirstChild("RH4ScheduleRemote")
 								if remote then
 									local gc = remote:FindFirstChild("GoClicked")
