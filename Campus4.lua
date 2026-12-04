@@ -1338,6 +1338,7 @@ function HomeworkGame:Start(detector)
 	self.Running = true
 	self._homeworkDone = false
 	self._sittingDone = false
+	self._makeupDone = false
 	pcall(function() self._vim = game:GetService("VirtualInputManager") end)
 	task.spawn(function()
 		task.wait(1)
@@ -1347,11 +1348,14 @@ function HomeworkGame:Start(detector)
 				if not did then
 					self._homeworkDone = true
 				end
+			elseif not self._makeupDone then
+				self:_doMakeup()
+				self._makeupDone = true
 			elseif not self._sittingDone then
 				self:_doSitting()
 				self._sittingDone = true
 			else
-				self:_doResetAndDiamonds()
+				self:_doTpAndDiamonds()
 				task.wait(5)
 			end
 			task.wait(1)
@@ -1590,7 +1594,132 @@ function HomeworkGame:_getDiamondCount()
 	return nil, nil
 end
 
-function HomeworkGame:_doResetAndDiamonds()
+HomeworkGame._makeupKeywords = {
+	"brush", "hairbrush", "mirror", "lipstick", "makeup", "cosmetic",
+	"blush", "mascara", "comb", "perfume", "nail", "powder", "gloss",
+}
+
+function HomeworkGame:_findMakeupTools()
+	local found = {}
+	local backpack = LocalPlayer:FindFirstChild("Backpack")
+	local char = LocalPlayer.Character
+	local haveNames = {}
+	if backpack then
+		for _, tool in pairs(backpack:GetChildren()) do
+			if tool:IsA("Tool") then haveNames[string.lower(tool.Name)] = true end
+		end
+	end
+	if char then
+		for _, tool in pairs(char:GetChildren()) do
+			if tool:IsA("Tool") then haveNames[string.lower(tool.Name)] = true end
+		end
+	end
+
+	local bathroom = workspace:FindFirstChild("MorningBathroom")
+	local searchAreas = {}
+	if bathroom then table.insert(searchAreas, bathroom) end
+	local bayBay = workspace:FindFirstChild("MainMapBayBay")
+	if bayBay then table.insert(searchAreas, bayBay) end
+	table.insert(searchAreas, workspace)
+
+	for _, area in pairs(searchAreas) do
+		for _, desc in pairs(area:GetDescendants()) do
+			if desc:IsA("Tool") then
+				local n = string.lower(desc.Name)
+				if haveNames[n] then continue end
+				for _, kw in pairs(self._makeupKeywords) do
+					if string.find(n, kw) then
+						table.insert(found, desc)
+						break
+					end
+				end
+			elseif desc:IsA("ProximityPrompt") then
+				local parent = desc.Parent
+				if parent then
+					local n = string.lower(parent.Name)
+					for _, kw in pairs(self._makeupKeywords) do
+						if string.find(n, kw) then
+							table.insert(found, { prompt = desc, part = parent })
+							break
+						end
+					end
+				end
+			end
+		end
+		if area == workspace then break end
+	end
+	return found
+end
+
+function HomeworkGame:_doMakeup()
+	local char = LocalPlayer.Character
+	if not char then return end
+	local root = char:FindFirstChild("HumanoidRootPart")
+	local hum = char:FindFirstChildWhichIsA("Humanoid")
+	if not root or not hum then return end
+
+	local items = self:_findMakeupTools()
+	for _, item in pairs(items) do
+		if not self.Running then return end
+		if item.prompt then
+			local part = item.part
+			if part:IsA("BasePart") then
+				root.CFrame = part.CFrame * CFrame.new(0, 2, 0)
+			elseif part:FindFirstChildWhichIsA("BasePart") then
+				root.CFrame = part:FindFirstChildWhichIsA("BasePart").CFrame * CFrame.new(0, 2, 0)
+			end
+			task.wait(0.3)
+			pcall(function() fireproximityprompt(item.prompt) end)
+			task.wait(0.5)
+		elseif item:IsA("Tool") then
+			local handle = item:FindFirstChild("Handle") or item:FindFirstChildWhichIsA("BasePart")
+			if handle then
+				root.CFrame = handle.CFrame * CFrame.new(0, 2, 0)
+				task.wait(0.3)
+				pcall(function() firetouchinterest(root, handle, 0) end)
+				task.wait(0.1)
+				pcall(function() firetouchinterest(root, handle, 1) end)
+			end
+			task.wait(0.5)
+		end
+	end
+
+	local backpack = LocalPlayer:FindFirstChild("Backpack")
+	if not backpack then return end
+	for _, tool in pairs(backpack:GetChildren()) do
+		if not self.Running then return end
+		if not tool:IsA("Tool") then continue end
+		local n = string.lower(tool.Name)
+		local isMakeup = false
+		for _, kw in pairs(self._makeupKeywords) do
+			if string.find(n, kw) then isMakeup = true break end
+		end
+		if not isMakeup then continue end
+
+		hum:EquipTool(tool)
+		task.wait(0.5)
+
+		for _ = 1, 60 do
+			if not self.Running then return end
+			if self:_isBarFull() then break end
+			task.wait(1)
+		end
+		task.wait(0.3)
+		pcall(function() hum:UnequipTools() end)
+		task.wait(0.5)
+	end
+end
+
+function HomeworkGame:_findSpawnArea()
+	for _, desc in pairs(workspace:GetDescendants()) do
+		if desc:IsA("SpawnLocation") then
+			return desc.CFrame + Vector3.new(0, 3, 0)
+		end
+	end
+	return nil
+end
+
+function HomeworkGame:_doTpAndDiamonds()
 	if not self.Running then return end
 	local cur, max = self:_getDiamondCount()
 	if not cur or not max then return end
@@ -1598,30 +1727,21 @@ function HomeworkGame:_doResetAndDiamonds()
 
 	local char = LocalPlayer.Character
 	if not char then return end
-	local hum = char:FindFirstChildWhichIsA("Humanoid")
-	if not hum then return end
-	hum.Health = 0
-
-	for _ = 1, 100 do
-		if not self.Running then return end
-		task.wait(0.1)
-		char = LocalPlayer.Character
-		if char then
-			local newRoot = char:FindFirstChild("HumanoidRootPart")
-			local newHum = char:FindFirstChildWhichIsA("Humanoid")
-			if newRoot and newHum and newHum.Health > 0 then break end
-		end
-	end
-	task.wait(1)
-
-	char = LocalPlayer.Character
-	if not char then return end
 	local root = char:FindFirstChild("HumanoidRootPart")
 	if not root then return end
 
-	local startPos = root.CFrame
+	local savedPos = root.CFrame
+	local spawnCF = self:_findSpawnArea()
+	if spawnCF then
+		root.CFrame = spawnCF
+		task.wait(1)
+	end
+
 	local folder = workspace:FindFirstChild("CollectibleDiamonds")
-	if not folder then return end
+	if not folder then
+		if spawnCF then root.CFrame = savedPos end
+		return
+	end
 
 	for _, diamond in pairs(folder:GetChildren()) do
 		if not self.Running then break end
@@ -1636,12 +1756,17 @@ function HomeworkGame:_doResetAndDiamonds()
 		pcall(function() firetouchinterest(root, part, 1) end)
 		task.wait(0.2)
 	end
+
+	if root and root.Parent then
+		root.CFrame = savedPos
+	end
 end
 
 function HomeworkGame:Stop()
 	self.Running = false
 	self._vim = nil
 	self._homeworkDone = false
+	self._makeupDone = false
 	self._sittingDone = false
 end
 
