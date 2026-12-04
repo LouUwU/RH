@@ -625,20 +625,20 @@ end
 function CardMatch:_findMatchGui()
 	for _, gui in pairs(PlayerGui:GetChildren()) do
 		if not gui:IsA("ScreenGui") or not gui.Enabled then continue end
-		local name = string.lower(gui.Name)
-		if string.find(name, "card") or string.find(name, "match") then
-			return gui
+		for _, desc in pairs(gui:GetDescendants()) do
+			if desc:IsA("TextLabel") and desc:IsA("GuiObject") and desc.Visible then
+				local txt = string.lower(desc.Text)
+				if string.find(txt, "match") and string.find(txt, "card") then
+					return gui
+				end
+			end
 		end
 	end
 	for _, gui in pairs(PlayerGui:GetChildren()) do
 		if not gui:IsA("ScreenGui") or not gui.Enabled then continue end
-		for _, desc in pairs(gui:GetDescendants()) do
-			if desc:IsA("TextLabel") and desc:IsA("GuiObject") and desc.Visible then
-				local txt = string.lower(desc.Text)
-				if string.find(txt, "match") then
-					return gui
-				end
-			end
+		local name = string.lower(gui.Name)
+		if string.find(name, "card") or string.find(name, "match") then
+			return gui
 		end
 	end
 	return nil
@@ -646,10 +646,16 @@ end
 
 function CardMatch:_getImage(el)
 	if (el:IsA("ImageLabel") or el:IsA("ImageButton")) and el.Image ~= "" then return el.Image end
-	local inner = el:FindFirstChildWhichIsA("ImageLabel")
-	if inner and inner.Image ~= "" then return inner.Image end
-	local inner2 = el:FindFirstChildWhichIsA("ImageButton")
-	if inner2 and inner2.Image ~= "" then return inner2.Image end
+	for _, child in pairs(el:GetChildren()) do
+		if (child:IsA("ImageLabel") or child:IsA("ImageButton")) and child.Image ~= "" then
+			return child.Image
+		end
+	end
+	for _, child in pairs(el:GetDescendants()) do
+		if (child:IsA("ImageLabel") or child:IsA("ImageButton")) and child.Image ~= "" then
+			return child.Image
+		end
+	end
 	return nil
 end
 
@@ -657,63 +663,86 @@ function CardMatch:_doMatch()
 	local gui = self:_findMatchGui()
 	if not gui then return end
 
-	local targetImage = nil
+	local allImages = {}
+	for _, desc in pairs(gui:GetDescendants()) do
+		if (desc:IsA("ImageLabel") or desc:IsA("ImageButton")) and desc.Visible and desc.Image ~= "" then
+			table.insert(allImages, desc)
+		end
+	end
+	if #allImages == 0 then return end
+
+	table.sort(allImages, function(a, b)
+		return a.AbsolutePosition.Y < b.AbsolutePosition.Y
+	end)
+
+	local topY = allImages[1].AbsolutePosition.Y
+	local targetCandidates = {}
+	local gridCandidates = {}
+
+	for _, img in ipairs(allImages) do
+		if img.AbsolutePosition.Y < topY + 150 then
+			table.insert(targetCandidates, img)
+		else
+			table.insert(gridCandidates, img)
+		end
+	end
+
+	if #targetCandidates == 0 then return end
+
+	table.sort(targetCandidates, function(a, b)
+		return a.AbsoluteSize.X * a.AbsoluteSize.Y > b.AbsoluteSize.X * b.AbsoluteSize.Y
+	end)
+	local targetImage = targetCandidates[1].Image
+
 	local gridButtons = {}
-
-	for _, desc in pairs(gui:GetDescendants()) do
-		if not desc:IsA("GuiObject") then continue end
-
-		if desc:IsA("ImageLabel") and desc.Visible and desc.Image ~= "" then
-			local isClickable = false
-			local p = desc.Parent
-			while p and p ~= gui do
-				if p:IsA("ImageButton") or p:IsA("TextButton") then
-					isClickable = true
-					break
-				end
-				p = p.Parent
+	for _, img in ipairs(gridCandidates) do
+		local btn = nil
+		local p = img
+		while p and p ~= gui do
+			if p:IsA("ImageButton") or p:IsA("TextButton") then
+				btn = p
+				break
 			end
-			if not isClickable and not targetImage then
-				targetImage = desc.Image
+			p = p.Parent
+		end
+		if btn then
+			local found = false
+			for _, existing in pairs(gridButtons) do
+				if existing.btn == btn then found = true break end
 			end
+			if not found then
+				table.insert(gridButtons, { btn = btn, image = img.Image })
+			end
+		elseif img:IsA("ImageButton") then
+			table.insert(gridButtons, { btn = img, image = img.Image })
 		end
 	end
 
-	if not targetImage then
-		local labels = {}
+	if #gridButtons == 0 then
 		for _, desc in pairs(gui:GetDescendants()) do
-			if desc:IsA("ImageLabel") and desc.Visible and desc.Image ~= "" then
-				table.insert(labels, desc)
+			if (desc:IsA("ImageButton") or desc:IsA("TextButton")) and desc.Visible then
+				if desc.AbsolutePosition.Y > topY + 150 then
+					local image = self:_getImage(desc)
+					table.insert(gridButtons, { btn = desc, image = image })
+				end
 			end
 		end
-		table.sort(labels, function(a, b)
-			return a.AbsoluteSize.X * a.AbsoluteSize.Y > b.AbsoluteSize.X * b.AbsoluteSize.Y
-		end)
-		if #labels > 0 then targetImage = labels[1].Image end
 	end
 
-	for _, desc in pairs(gui:GetDescendants()) do
-		if not desc:IsA("GuiObject") then continue end
-		if (desc:IsA("ImageButton") or desc:IsA("TextButton")) and desc.Visible then
-			table.insert(gridButtons, desc)
-		end
-	end
+	if #gridButtons == 0 then return end
 
-	if not targetImage or #gridButtons == 0 then return end
-
-	for _, btn in ipairs(gridButtons) do
-		local img = self:_getImage(btn)
-		if img == targetImage then
-			pcall(function() firesignal(btn.MouseButton1Click) end)
+	for _, entry in ipairs(gridButtons) do
+		if entry.image == targetImage then
+			pcall(function() firesignal(entry.btn.MouseButton1Click) end)
 			task.wait(0.5)
 			return
 		end
 	end
 
-	for _, btn in ipairs(gridButtons) do
-		for _, child in pairs(btn:GetDescendants()) do
+	for _, entry in ipairs(gridButtons) do
+		for _, child in pairs(entry.btn:GetDescendants()) do
 			if (child:IsA("ImageLabel") or child:IsA("ImageButton")) and child.Image == targetImage then
-				pcall(function() firesignal(btn.MouseButton1Click) end)
+				pcall(function() firesignal(entry.btn.MouseButton1Click) end)
 				task.wait(0.5)
 				return
 			end
@@ -721,8 +750,8 @@ function CardMatch:_doMatch()
 	end
 
 	if #gridButtons > 0 then
-		local btn = gridButtons[math.random(1, #gridButtons)]
-		pcall(function() firesignal(btn.MouseButton1Click) end)
+		local entry = gridButtons[math.random(1, #gridButtons)]
+		pcall(function() firesignal(entry.btn.MouseButton1Click) end)
 		task.wait(0.5)
 	end
 end
