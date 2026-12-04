@@ -2297,8 +2297,10 @@ function BatonSwim:_getModel()
 	local model = workspace:FindFirstChild("BatonSwimMinigame")
 	if model then return model end
 	for _, child in pairs(workspace:GetChildren()) do
-		if string.find(string.lower(child.Name), "baton") and child:IsA("Model") then
-			return child
+		local n = string.lower(child.Name)
+		if (string.find(n, "baton") or string.find(n, "relay") or string.find(n, "swim")) and (child:IsA("Model") or child:IsA("Folder")) then
+			local hasBasePart = child:FindFirstChildWhichIsA("BasePart", true)
+			if hasBasePart then return child end
 		end
 	end
 	return nil
@@ -2308,35 +2310,85 @@ function BatonSwim:_getBatonsFolder(model)
 	local f = model:FindFirstChild("Batons")
 	if f then return f end
 	for _, child in pairs(model:GetChildren()) do
-		if string.find(string.lower(child.Name), "baton") and (child:IsA("Folder") or child:IsA("Model")) then
+		local n = string.lower(child.Name)
+		if (string.find(n, "baton") or string.find(n, "relay")) and (child:IsA("Folder") or child:IsA("Model")) then
 			return child
 		end
 	end
+	local hasAnySub = false
+	for _, child in pairs(model:GetChildren()) do
+		if (child:IsA("Model") or child:IsA("Folder")) and child:FindFirstChildWhichIsA("BasePart", true) then
+			hasAnySub = true
+			break
+		end
+	end
+	if not hasAnySub then return model end
 	return nil
 end
 
 function BatonSwim:_findMyBaton(batonsFolder)
 	local userId = tostring(LocalPlayer.UserId)
 	local username = LocalPlayer.Name
+	local displayName = LocalPlayer.DisplayName
+
+	local function getMain(baton)
+		local main = baton:FindFirstChild("Main") or baton:FindFirstChildWhichIsA("BasePart")
+		if main and main:IsA("BasePart") and main.Transparency < 0.9 then
+			return main
+		end
+		return nil
+	end
+
+	for _, baton in pairs(batonsFolder:GetChildren()) do
+		local ownerAttr = baton:GetAttribute("Owner") or baton:GetAttribute("PlayerId") or baton:GetAttribute("UserId")
+		if ownerAttr and tostring(ownerAttr) == userId then
+			local main = getMain(baton)
+			if main then return { baton = baton, main = main } end
+		end
+		for _, child in pairs(baton:GetChildren()) do
+			if child:IsA("ObjectValue") and child.Value == LocalPlayer then
+				local main = getMain(baton)
+				if main then return { baton = baton, main = main } end
+			end
+			if (child:IsA("StringValue") or child:IsA("IntValue")) then
+				local val = tostring(child.Value)
+				if val == userId or val == username then
+					local main = getMain(baton)
+					if main then return { baton = baton, main = main } end
+				end
+			end
+		end
+	end
+
 	for _, baton in pairs(batonsFolder:GetChildren()) do
 		local n = baton.Name
-		if string.find(n, userId, 1, true) or n == username then
-			local main = baton:FindFirstChild("Main") or baton:FindFirstChildWhichIsA("BasePart")
-			if main and main:IsA("BasePart") and main.Transparency < 0.9 then
-				return { baton = baton, main = main }
-			end
+		if n == username or n == displayName or string.find(n, userId, 1, true) then
+			local main = getMain(baton)
+			if main then return { baton = baton, main = main } end
 		end
 	end
 	for _, baton in pairs(batonsFolder:GetChildren()) do
 		local n = baton.Name
-		if string.find(n, username, 1, true) then
-			local main = baton:FindFirstChild("Main") or baton:FindFirstChildWhichIsA("BasePart")
-			if main and main:IsA("BasePart") and main.Transparency < 0.9 then
-				return { baton = baton, main = main }
+		if string.find(n, username, 1, true) or string.find(n, displayName, 1, true) then
+			local main = getMain(baton)
+			if main then return { baton = baton, main = main } end
+		end
+	end
+
+	local root = self:_getRoot()
+	if not root then return nil end
+	local closest, closestDist = nil, math.huge
+	for _, baton in pairs(batonsFolder:GetChildren()) do
+		local main = getMain(baton)
+		if main then
+			local dist = (main.Position - root.Position).Magnitude
+			if dist < closestDist then
+				closest = { baton = baton, main = main }
+				closestDist = dist
 			end
 		end
 	end
-	return nil
+	return closest
 end
 
 function BatonSwim:_isHoldingBaton()
