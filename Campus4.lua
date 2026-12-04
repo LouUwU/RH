@@ -1564,9 +1564,8 @@ function HomeworkGame:_doSitting()
 		self:_sitAtSeat(seat)
 		task.wait(1)
 
-		for _ = 1, 60 do
+		for _ = 1, 10 do
 			if not self.Running then return end
-			if self:_isBarFull() then break end
 			task.wait(1)
 		end
 		task.wait(0.5)
@@ -1699,9 +1698,8 @@ function HomeworkGame:_doMakeup()
 		hum:EquipTool(tool)
 		task.wait(0.5)
 
-		for _ = 1, 60 do
+		for _ = 1, 10 do
 			if not self.Running then return end
-			if self:_isBarFull() then break end
 			task.wait(1)
 		end
 		task.wait(0.3)
