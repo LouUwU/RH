@@ -3183,25 +3183,39 @@ task.spawn(function()
 		task.wait(10)
 		if not _timeHopEnabled then continue end
 		if not isPlayTime() then
-			Library:Notification({ Name = "Campus 4", Description = "Outside play time, hopping to lowest server...", Icon = "clock", Duration = 3 })
-			task.wait(2)
-			local bestServer = findLowestServer()
+			Library:Notification({ Name = "Campus 4", Description = "Outside play time, finding server...", Icon = "clock", Duration = 3 })
+			task.wait(1)
+			local bestServer
+			for attempt = 1, 3 do
+				bestServer = findLowestServer()
+				if bestServer then break end
+				task.wait(3)
+			end
 			if bestServer then
+				Library:Notification({ Name = "Campus 4", Description = "Hopping to lowest server...", Icon = "clock", Duration = 3 })
+				task.wait(1)
 				doServerHop(bestServer)
+			else
+				Library:Notification({ Name = "Campus 4", Description = "No server found, retrying next cycle", Icon = "clock", Duration = 3 })
 			end
 		end
 	end
 end)
 
 task.spawn(function()
-	task.wait(3)
+	task.wait(5)
 	if not isPlayTime() then
-		local bestServer = findLowestServer()
-		if bestServer then
-			Library:Notification({ Name = "Campus 4", Description = "Injected outside play time, hopping...", Icon = "clock", Duration = 3 })
-			task.wait(1)
-			doServerHop(bestServer)
+		for attempt = 1, 3 do
+			local bestServer = findLowestServer()
+			if bestServer then
+				Library:Notification({ Name = "Campus 4", Description = "Injected outside play time, hopping...", Icon = "clock", Duration = 3 })
+				task.wait(1)
+				doServerHop(bestServer)
+				return
+			end
+			task.wait(3)
 		end
+		Library:Notification({ Name = "Campus 4", Description = "Could not find server to hop to", Icon = "clock", Duration = 3 })
 	end
 end)
 
