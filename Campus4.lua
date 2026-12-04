@@ -1307,11 +1307,24 @@ end
 
 function HomeworkGame:Start(detector)
 	self.Running = true
+	self._homeworkDone = false
+	self._sittingDone = false
 	pcall(function() self._vim = game:GetService("VirtualInputManager") end)
 	task.spawn(function()
 		task.wait(1)
 		while self.Running do
-			self:_doAllHomework()
+			if not self._homeworkDone then
+				local did = self:_doAllHomework()
+				if not did then
+					self._homeworkDone = true
+				end
+			elseif not self._sittingDone then
+				self:_doSitting()
+				self._sittingDone = true
+			else
+				self:_doResetAndDiamonds()
+				task.wait(5)
+			end
 			task.wait(1)
 		end
 	end)
@@ -1444,9 +1457,163 @@ function HomeworkGame:_doAllHomework()
 end
 
 
+HomeworkGame._seatGroups = {
+	"SideOfPoolSeats", "ShallowPoolSeats", "InfinityEdgeSeats",
+	"ConversationPitSeats", "BeachViewRailingSeats", "FirepitSeats", "FireplaceSeats",
+}
+
+function HomeworkGame:_findSeatInGroup(groupName)
+	local bayBay = workspace:FindFirstChild("MainMapBayBay")
+	if not bayBay then return nil end
+	local group = bayBay:FindFirstChild(groupName)
+	if not group then return nil end
+	for _, desc in pairs(group:GetDescendants()) do
+		if desc:IsA("Seat") and not desc.Occupant then
+			return desc
+		end
+	end
+	for _, desc in pairs(group:GetDescendants()) do
+		if desc:IsA("ProximityPrompt") then
+			return desc
+		end
+	end
+	return nil
+end
+
+function HomeworkGame:_isBarFull()
+	for _, gui in pairs(PlayerGui:GetChildren()) do
+		if not gui:IsA("ScreenGui") or not gui.Enabled then continue end
+		for _, desc in pairs(gui:GetDescendants()) do
+			if desc:IsA("GuiObject") and desc.Visible then
+				local n = string.lower(desc.Name)
+				if string.find(n, "bar") or string.find(n, "progress") or string.find(n, "fill") then
+					if desc:IsA("Frame") then
+						local size = desc.Size.X.Scale
+						if size >= 0.95 then return true end
+					end
+				end
+			end
+		end
+	end
+	return false
+end
+
+function HomeworkGame:_sitAtSeat(seat)
+	local char = LocalPlayer.Character
+	if not char then return end
+	local root = char:FindFirstChild("HumanoidRootPart")
+	local hum = char:FindFirstChildWhichIsA("Humanoid")
+	if not root or not hum then return end
+
+	if seat:IsA("ProximityPrompt") then
+		local parent = seat.Parent
+		if parent and parent:IsA("BasePart") then
+			root.CFrame = parent.CFrame * CFrame.new(0, 2, 0)
+		elseif parent then
+			local part = parent:FindFirstChildWhichIsA("BasePart")
+			if part then root.CFrame = part.CFrame * CFrame.new(0, 2, 0) end
+		end
+		task.wait(0.3)
+		pcall(function() fireproximityprompt(seat) end)
+	elseif seat:IsA("Seat") then
+		root.CFrame = seat.CFrame * CFrame.new(0, 2, 0)
+		task.wait(0.3)
+		pcall(function() seat:Sit(hum) end)
+	end
+end
+
+function HomeworkGame:_doSitting()
+	for _, groupName in ipairs(self._seatGroups) do
+		if not self.Running then return end
+		local seat = self:_findSeatInGroup(groupName)
+		if not seat then continue end
+
+		self:_sitAtSeat(seat)
+		task.wait(1)
+
+		for _ = 1, 60 do
+			if not self.Running then return end
+			if self:_isBarFull() then break end
+			task.wait(1)
+		end
+		task.wait(0.5)
+
+		local char = LocalPlayer.Character
+		if char then
+			local hum = char:FindFirstChildWhichIsA("Humanoid")
+			if hum and hum.Sit then hum.Jump = true end
+		end
+		task.wait(1)
+	end
+end
+
+function HomeworkGame:_getDiamondCount()
+	local rh4 = PlayerGui:FindFirstChild("RH4Classes")
+	if not rh4 then return nil, nil end
+	local ann = rh4:FindFirstChild("AnnouncementFrame")
+	if not ann then return nil, nil end
+	local counter = ann:FindFirstChild("MaxDiamondPickUpCounter")
+	if not counter or not counter.Visible then return nil, nil end
+	local label = counter:FindFirstChild("DiamondCounter")
+	if not label then return nil, nil end
+	local cur, max = string.match(label.Text, "(%d+)/(%d+)")
+	if cur and max then return tonumber(cur), tonumber(max) end
+	return nil, nil
+end
+
+function HomeworkGame:_doResetAndDiamonds()
+	if not self.Running then return end
+	local cur, max = self:_getDiamondCount()
+	if not cur or not max then return end
+	if cur >= max then return end
+
+	local char = LocalPlayer.Character
+	if not char then return end
+	local hum = char:FindFirstChildWhichIsA("Humanoid")
+	if not hum then return end
+	hum.Health = 0
+
+	for _ = 1, 100 do
+		if not self.Running then return end
+		task.wait(0.1)
+		char = LocalPlayer.Character
+		if char then
+			local newRoot = char:FindFirstChild("HumanoidRootPart")
+			local newHum = char:FindFirstChildWhichIsA("Humanoid")
+			if newRoot and newHum and newHum.Health > 0 then break end
+		end
+	end
+	task.wait(1)
+
+	char = LocalPlayer.Character
+	if not char then return end
+	local root = char:FindFirstChild("HumanoidRootPart")
+	if not root then return end
+
+	local startPos = root.CFrame
+	local folder = workspace:FindFirstChild("CollectibleDiamonds")
+	if not folder then return end
+
+	for _, diamond in pairs(folder:GetChildren()) do
+		if not self.Running then break end
+		cur, max = self:_getDiamondCount()
+		if cur and max and cur >= max then break end
+		local part = diamond:IsA("BasePart") and diamond or diamond:FindFirstChildWhichIsA("BasePart")
+		if not part or not part.Parent then continue end
+		root.CFrame = part.CFrame
+		task.wait(0.15)
+		pcall(function() firetouchinterest(root, part, 0) end)
+		task.wait(0.1)
+		pcall(function() firetouchinterest(root, part, 1) end)
+		task.wait(0.2)
+	end
+end
+
 function HomeworkGame:Stop()
 	self.Running = false
 	self._vim = nil
+	self._homeworkDone = false
+	self._sittingDone = false
 end
 
 local Goodnight = {}
