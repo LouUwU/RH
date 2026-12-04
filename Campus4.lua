@@ -2223,23 +2223,15 @@ BatonSwim.__index = BatonSwim
 function BatonSwim.new()
 	local self = setmetatable({}, BatonSwim)
 	self.Running = false
-	self._returnZone = nil
 	return self
 end
 
 function BatonSwim:Start(detector)
 	self.Running = true
-	self._startPos = nil
-	local char = LocalPlayer.Character
-	if char then
-		local root = char:FindFirstChild("HumanoidRootPart")
-		if root then self._startPos = root.CFrame end
-	end
 	task.spawn(function()
-		self:_findReturnZone()
 		while self.Running do
 			self:_doRound()
-			task.wait(1)
+			task.wait(2)
 		end
 	end)
 end
@@ -2250,46 +2242,43 @@ function BatonSwim:_getRoot()
 	return char:FindFirstChild("HumanoidRootPart")
 end
 
-function BatonSwim:_findReturnZone()
+function BatonSwim:_getModel()
 	local model = workspace:FindFirstChild("BatonSwimMinigame")
-	if not model then
-		for _, child in pairs(workspace:GetChildren()) do
-			if string.find(string.lower(child.Name), "baton") then
-				model = child
-				break
-			end
+	if model then return model end
+	for _, child in pairs(workspace:GetChildren()) do
+		if string.find(string.lower(child.Name), "baton") and child:IsA("Model") then
+			return child
 		end
 	end
-	if not model then return end
-	for _, child in pairs(model:GetDescendants()) do
-		local name = string.lower(child.Name)
-		if child:IsA("BasePart") and (string.find(name, "return") or string.find(name, "drop") or string.find(name, "finish") or string.find(name, "goal") or string.find(name, "deliver") or string.find(name, "deposit") or string.find(name, "start") or string.find(name, "begin") or string.find(name, "end")) then
-			self._returnZone = child
-			return
+	return nil
+end
+
+function BatonSwim:_getBatonsFolder(model)
+	local f = model:FindFirstChild("Batons")
+	if f then return f end
+	for _, child in pairs(model:GetChildren()) do
+		if string.find(string.lower(child.Name), "baton") and (child:IsA("Folder") or child:IsA("Model")) then
+			return child
 		end
 	end
-	for _, child in pairs(model:GetDescendants()) do
-		if child:IsA("BasePart") and child:FindFirstChildOfClass("ProximityPrompt") then
-			local name = string.lower(child.Name)
-			if not string.find(name, "baton") then
-				self._returnZone = child
-				return
-			end
-		end
-	end
-	local start = model:FindFirstChild("Start") or model:FindFirstChild("StartPlatform") or model:FindFirstChild("Platform")
-	if start then
-		local part = start:IsA("BasePart") and start or start:FindFirstChildWhichIsA("BasePart")
-		if part then self._returnZone = part end
-	end
+	return nil
 end
 
 function BatonSwim:_findMyBaton(batonsFolder)
+	local userId = tostring(LocalPlayer.UserId)
 	local username = LocalPlayer.Name
-	local displayName = LocalPlayer.DisplayName
 	for _, baton in pairs(batonsFolder:GetChildren()) do
-		local name = baton.Name
-		if string.find(name, username) or string.find(name, displayName) then
+		local n = baton.Name
+		if string.find(n, userId, 1, true) or n == username then
+			local main = baton:FindFirstChild("Main") or baton:FindFirstChildWhichIsA("BasePart")
+			if main and main:IsA("BasePart") and main.Transparency < 0.9 then
+				return { baton = baton, main = main }
+			end
+		end
+	end
+	for _, baton in pairs(batonsFolder:GetChildren()) do
+		local n = baton.Name
+		if string.find(n, username, 1, true) then
 			local main = baton:FindFirstChild("Main") or baton:FindFirstChildWhichIsA("BasePart")
 			if main and main:IsA("BasePart") and main.Transparency < 0.9 then
 				return { baton = baton, main = main }
@@ -2299,92 +2288,124 @@ function BatonSwim:_findMyBaton(batonsFolder)
 	return nil
 end
 
+function BatonSwim:_isHoldingBaton()
+	local char = LocalPlayer.Character
+	if not char then return false end
+	for _, child in pairs(char:GetChildren()) do
+		if child:IsA("Tool") and string.find(string.lower(child.Name), "baton") then
+			return true
+		end
+	end
+	local bp = LocalPlayer:FindFirstChild("Backpack")
+	if bp then
+		for _, child in pairs(bp:GetChildren()) do
+			if child:IsA("Tool") and string.find(string.lower(child.Name), "baton") then
+				return true
+			end
+		end
+	end
+	return false
+end
+
 function BatonSwim:_grabBaton(root, baton)
+	root.CFrame = baton.main.CFrame * CFrame.new(0, 2, 0)
+	task.wait(0.3)
 	pcall(function() firetouchinterest(root, baton.main, 0) end)
 	task.wait(0.05)
 	pcall(function() firetouchinterest(root, baton.main, 1) end)
-	task.wait(0.1)
+	task.wait(0.2)
 	for _, desc in pairs(baton.baton:GetDescendants()) do
 		if desc:IsA("ProximityPrompt") then pcall(function() fireproximityprompt(desc) end) end
 		if desc:IsA("ClickDetector") then pcall(function() fireclickdetector(desc) end) end
-		if (desc:IsA("TextButton") or desc:IsA("ImageButton")) and desc:IsA("GuiObject") and desc.Visible then
-			pcall(function() firesignal(desc.MouseButton1Click) end)
-		end
 	end
 	local pp = baton.main:FindFirstChildOfClass("ProximityPrompt")
 	if pp then pcall(function() fireproximityprompt(pp) end) end
-	local cd = baton.main:FindFirstChildOfClass("ClickDetector")
-	if cd then pcall(function() fireclickdetector(cd) end) end
 end
 
-function BatonSwim:_findClosestBaton(batonsFolder, root)
-	local closest = nil
-	local closestDist = math.huge
-	for _, baton in pairs(batonsFolder:GetChildren()) do
-		local main = baton:FindFirstChild("Main") or baton:FindFirstChildWhichIsA("BasePart")
-		if not main or not main:IsA("BasePart") then continue end
-		if main.Transparency >= 0.9 then continue end
-		local dist = (main.Position - root.Position).Magnitude
-		if dist < closestDist then
-			closestDist = dist
-			closest = { baton = baton, main = main }
+function BatonSwim:_findStartZone(model)
+	for _, desc in pairs(model:GetDescendants()) do
+		if not desc:IsA("BasePart") then continue end
+		local n = string.lower(desc.Name)
+		if string.find(n, "start") or string.find(n, "return") or string.find(n, "finish")
+			or string.find(n, "drop") or string.find(n, "deliver") or string.find(n, "deposit") then
+			return desc
 		end
 	end
-	return closest
+	for _, desc in pairs(model:GetDescendants()) do
+		if desc:IsA("BasePart") and desc:FindFirstChildOfClass("ProximityPrompt") then
+			local n = string.lower(desc.Name)
+			if not string.find(n, "baton") then return desc end
+		end
+	end
+	return nil
+end
+
+function BatonSwim:_returnBaton(root, model)
+	local zone = self:_findStartZone(model)
+	if zone then
+		root.CFrame = zone.CFrame + Vector3.new(0, 3, 0)
+		task.wait(0.3)
+		pcall(function() firetouchinterest(root, zone, 0) end)
+		task.wait(0.1)
+		pcall(function() firetouchinterest(root, zone, 1) end)
+		task.wait(0.3)
+		local pp = zone:FindFirstChildOfClass("ProximityPrompt")
+		if pp then pcall(function() fireproximityprompt(pp) end) end
+	end
+
+	local char = LocalPlayer.Character
+	if char then
+		for _, child in pairs(char:GetChildren()) do
+			if child:IsA("Tool") and string.find(string.lower(child.Name), "baton") then
+				pcall(function()
+					local hum = char:FindFirstChildWhichIsA("Humanoid")
+					if hum then hum:UnequipTools() end
+				end)
+				break
+			end
+		end
+	end
 end
 
 function BatonSwim:_doRound()
 	local root = self:_getRoot()
 	if not root then return end
-
-	local model = workspace:FindFirstChild("BatonSwimMinigame")
-	if not model then
-		for _, child in pairs(workspace:GetChildren()) do
-			if string.find(string.lower(child.Name), "baton") then
-				model = child
-				break
-			end
-		end
-	end
+	local model = self:_getModel()
 	if not model then return end
-	local batonsFolder = model:FindFirstChild("Batons")
-	if not batonsFolder then
-		for _, child in pairs(model:GetChildren()) do
-			if string.find(string.lower(child.Name), "baton") and not child:IsA("BasePart") then
-				batonsFolder = child
-				break
-			end
-		end
-	end
-	if not batonsFolder then batonsFolder = model end
+	local batonsFolder = self:_getBatonsFolder(model)
+	if not batonsFolder then return end
 
 	local myBaton = self:_findMyBaton(batonsFolder)
-	if not myBaton then
-		myBaton = self:_findClosestBaton(batonsFolder, root)
-	end
 	if not myBaton then return end
 
-	local preGrabPos = root.CFrame
+	local startZone = self:_findStartZone(model)
+	local preGrabPos = startZone and (startZone.CFrame + Vector3.new(0, 3, 0)) or root.CFrame
 
-	root.CFrame = myBaton.main.CFrame * CFrame.new(0, 2, 0)
-	task.wait(0.3)
 	self:_grabBaton(root, myBaton)
-	task.wait(0.3)
+	task.wait(0.5)
 	self:_grabBaton(root, myBaton)
 
-	for i = 1, 16 do
+	for _ = 1, 20 do
+		if not self.Running then return end
+		if self:_isHoldingBaton() then break end
+		task.wait(0.5)
+		self:_grabBaton(root, myBaton)
+	end
+
+	for _ = 1, 18 do
 		if not self.Running then return end
 		task.wait(1)
 	end
 	if not self.Running then return end
 
 	root.CFrame = preGrabPos
+	task.wait(0.5)
+	self:_returnBaton(root, model)
 	task.wait(1)
 end
 
 function BatonSwim:Stop()
 	self.Running = false
-	self._returnZone = nil
 end
 
 local Basketball = {}
