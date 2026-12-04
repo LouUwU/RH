@@ -2675,6 +2675,7 @@ function Shopping:_findAllInteractables()
 		searched[area] = true
 		for _, desc in pairs(area:GetDescendants()) do
 			if desc:IsA("BasePart") then
+				if string.find(string.lower(desc.Name), "bottle") then continue end
 				local pp = desc:FindFirstChildOfClass("ProximityPrompt")
 				local cd = desc:FindFirstChildOfClass("ClickDetector")
 				if pp or cd then
@@ -2742,7 +2743,15 @@ function Shopping:_clickShopGui()
 			if (desc:IsA("TextButton") or desc:IsA("ImageButton")) and desc.Visible then
 				local name = string.lower(desc.Name)
 				local txt = desc:IsA("TextButton") and string.lower(desc.Text) or ""
-				if string.find(name, "buy") or string.find(name, "grab") or string.find(name, "collect")
+				local parentTxt = ""
+					local p = desc.Parent
+					while p and p ~= gui do
+						parentTxt = parentTxt .. string.lower(p.Name)
+						if p:IsA("TextLabel") then parentTxt = parentTxt .. string.lower(p.Text) end
+						p = p.Parent
+					end
+					if string.find(name, "bottle") or string.find(txt, "bottle") or string.find(parentTxt, "bottle") then continue end
+					if string.find(name, "buy") or string.find(name, "grab") or string.find(name, "collect")
 					or string.find(name, "pick") or string.find(name, "add")
 					or string.find(txt, "buy") or string.find(txt, "grab") or string.find(txt, "collect")
 					or string.find(txt, "pick up") or string.find(txt, "add") then
@@ -2773,6 +2782,8 @@ function Shopping:_doShopping()
 	if #items > 0 then
 		for _, item in ipairs(items) do
 			if not self.Running then return end
+			local partName = string.lower(item.part.Name)
+			if string.find(partName, "bottle") then continue end
 			self:_fireOnPart(root, item)
 			task.wait(0.15)
 		end
