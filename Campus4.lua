@@ -1976,21 +1976,22 @@ end
 
 local Breakfast = {}
 Breakfast.__index = Breakfast
+Breakfast._stations = { "MainCourse", "SideDish", "Drinks", "Desserts" }
 
 function Breakfast.new()
 	local self = setmetatable({}, Breakfast)
 	self.Running = false
+	self._done = false
 	return self
 end
 
 function Breakfast:Start(detector)
 	self.Running = true
+	self._done = false
 	task.spawn(function()
 		task.wait(1)
-		while self.Running do
-			self:_doBreakfast()
-			task.wait(3)
-		end
+		if not self.Running then return end
+		self:_doBreakfast()
 	end)
 end
 
@@ -2000,308 +2001,164 @@ function Breakfast:_getRoot()
 	return char:FindFirstChild("HumanoidRootPart"), char:FindFirstChildWhichIsA("Humanoid")
 end
 
-function Breakfast:_findZone(keywords)
-	local searchAreas = {}
-	local caf = workspace:FindFirstChild("Cafeteria")
-	if caf then table.insert(searchAreas, caf) end
-	for _, child in pairs(workspace:GetChildren()) do
-		local n = string.lower(child.Name)
-		if string.find(n, "breakfast") or string.find(n, "cafe") or string.find(n, "food") or string.find(n, "lunch") then
-			table.insert(searchAreas, child)
-		end
-	end
-	table.insert(searchAreas, workspace)
-	for _, area in pairs(searchAreas) do
-		for _, desc in pairs(area:GetDescendants()) do
-			if desc:IsA("BasePart") then
-				local n = string.lower(desc.Name)
-				for _, kw in pairs(keywords) do
-					if string.find(n, kw) then return desc end
-				end
-			end
-		end
-		if area == workspace then break end
-	end
-	return nil
+function Breakfast:_getCafeteria()
+	return workspace:FindFirstChild("Cafeteria")
 end
 
-function Breakfast:_findTrayZone()
-	return self:_findZone({"tray", "pickup", "pick up", "grabtray", "trayzone", "traypick"})
+function Breakfast:_getNetwork()
+	return ReplicatedStorage:FindFirstChild("CafeteriaNetwork")
 end
 
-function Breakfast:_findPayZone()
-	return self:_findZone({"checkout", "check out", "pay", "register", "cashier", "aftercheckout"})
-end
-
-function Breakfast:_tpIntoZone(zone)
+function Breakfast:_tpToZone(zoneName)
 	local root = self:_getRoot()
-	if not root or not zone then return false end
-	root.CFrame = zone.CFrame + Vector3.new(0, 2, 0)
+	if not root then return false end
+	local caf = self:_getCafeteria()
+	if not caf then return false end
+	local mainZones = caf:FindFirstChild("MainZones")
+	if not mainZones then return false end
+	local zone = mainZones:FindFirstChild(zoneName)
+	if not zone then return false end
+	local part = zone:IsA("BasePart") and zone or zone:FindFirstChildWhichIsA("BasePart", true)
+	if not part then return false end
+	root.CFrame = part.CFrame + Vector3.new(0, 3, 0)
 	task.wait(0.3)
-	pcall(function() firetouchinterest(root, zone, 0) end)
+	pcall(function() firetouchinterest(root, part, 0) end)
 	task.wait(0.1)
-	pcall(function() firetouchinterest(root, zone, 1) end)
-	task.wait(0.5)
-	local pp = zone:FindFirstChildOfClass("ProximityPrompt")
+	pcall(function() firetouchinterest(root, part, 1) end)
+	task.wait(0.3)
+	local pp = zone:FindFirstChildOfClass("ProximityPrompt") or zone:FindFirstChildWhichIsA("ProximityPrompt", true)
 	if pp then pcall(function() fireproximityprompt(pp) end) end
-	local cd = zone:FindFirstChildOfClass("ClickDetector")
-	if cd then pcall(function() fireclickdetector(cd) end) end
 	return true
 end
 
-function Breakfast:_openOrderGui()
-	local searchAreas = {}
-	local caf = workspace:FindFirstChild("Cafeteria")
-	if caf then table.insert(searchAreas, caf) end
-	for _, child in pairs(workspace:GetChildren()) do
-		local n = string.lower(child.Name)
-		if string.find(n, "breakfast") or string.find(n, "cafe") or string.find(n, "food") then
-			table.insert(searchAreas, child)
-		end
-	end
-	table.insert(searchAreas, workspace)
-	for _, area in pairs(searchAreas) do
-		for _, desc in pairs(area:GetDescendants()) do
-			if desc:IsA("ProximityPrompt") then
-				local n = string.lower(desc.Parent.Name)
-				if string.find(n, "order") or string.find(n, "menu") or string.find(n, "phone") or string.find(n, "lady") or string.find(n, "npc") or string.find(n, "cafe") then
-					local root = self:_getRoot()
-					if root then
-						local part = desc.Parent:IsA("BasePart") and desc.Parent or desc.Parent:FindFirstChildWhichIsA("BasePart")
-						if part then root.CFrame = part.CFrame * CFrame.new(0, 0, -4) end
-					end
-					task.wait(0.3)
-					pcall(function() fireproximityprompt(desc) end)
-					return true
-				end
-			end
-		end
-		if area == workspace then break end
-	end
-	for _, area in pairs(searchAreas) do
-		for _, desc in pairs(area:GetDescendants()) do
-			if desc:IsA("ProximityPrompt") then
-				local root = self:_getRoot()
-				if root then
-					local part = desc.Parent:IsA("BasePart") and desc.Parent or desc.Parent:FindFirstChildWhichIsA("BasePart")
-					if part then root.CFrame = part.CFrame * CFrame.new(0, 0, -4) end
-				end
-				task.wait(0.3)
-				pcall(function() fireproximityprompt(desc) end)
-				return true
-			end
-		end
-		if area == workspace then break end
-	end
-	return false
+function Breakfast:_getMenu()
+	local net = self:_getNetwork()
+	if not net then return nil end
+	local getMenu = net:FindFirstChild("GetFullMenu")
+	if not getMenu then return nil end
+	local ok, menu = pcall(function() return getMenu:InvokeServer() end)
+	if not ok or not menu then return nil end
+	return menu
 end
 
-function Breakfast:_findCategoryTabs()
-	local tabs = {}
-	for _, gui in pairs(PlayerGui:GetChildren()) do
-		if not gui:IsA("ScreenGui") or not gui.Enabled then continue end
-		for _, desc in pairs(gui:GetDescendants()) do
-			if not desc:IsA("GuiObject") then continue end
-			if not desc.Visible then continue end
-			if desc:IsA("TextButton") or desc:IsA("ImageButton") then
-				local txt = desc:IsA("TextButton") and string.lower(desc.Text) or ""
-				local name = string.lower(desc.Name)
-				local isCat = string.find(name, "tab") or string.find(name, "category") or string.find(name, "section")
-					or string.find(txt, "dish") or string.find(txt, "drink") or string.find(txt, "dessert")
-					or string.find(txt, "snack") or string.find(txt, "food") or string.find(txt, "beverage")
-					or string.find(txt, "main") or string.find(txt, "side") or string.find(txt, "breakfast")
-					or string.find(txt, "appetizer") or string.find(txt, "entree") or string.find(txt, "salad")
-					or string.find(name, "dish") or string.find(name, "drink") or string.find(name, "dessert")
-					or string.find(name, "snack") or string.find(name, "food") or string.find(name, "beverage")
-				if isCat then
-					table.insert(tabs, desc)
-				end
-			end
-		end
-	end
-	return tabs
-end
-
-function Breakfast:_findOrderItems()
-	local items = {}
-	for _, gui in pairs(PlayerGui:GetChildren()) do
-		if not gui:IsA("ScreenGui") or not gui.Enabled then continue end
-		for _, desc in pairs(gui:GetDescendants()) do
-			if not desc:IsA("GuiObject") then continue end
-			if not desc.Visible then continue end
-			if desc:IsA("TextButton") or desc:IsA("ImageButton") then
-				local parent = desc.Parent
-				if parent and parent:IsA("GuiObject") then
-					local pn = string.lower(parent.Name)
-					if string.find(pn, "scroll") or string.find(pn, "list") or string.find(pn, "grid") or string.find(pn, "item") or string.find(pn, "content") then
-						table.insert(items, desc)
-					end
-				end
-				local name = string.lower(desc.Name)
-				if string.find(name, "item") or string.find(name, "food") or string.find(name, "product") then
-					local found = false
-					for _, v in pairs(items) do if v == desc then found = true break end end
-					if not found then table.insert(items, desc) end
-				end
-			end
-		end
-	end
-	return items
-end
-
-function Breakfast:_clickGreenConfirm()
-	for _, gui in pairs(PlayerGui:GetChildren()) do
-		if not gui:IsA("ScreenGui") or not gui.Enabled then continue end
-		for _, desc in pairs(gui:GetDescendants()) do
-			if not desc:IsA("GuiObject") or not desc.Visible then continue end
-			if desc:IsA("ImageButton") or desc:IsA("TextButton") then
-				local name = string.lower(desc.Name)
-				local txt = desc:IsA("TextButton") and string.lower(desc.Text) or ""
-				if string.find(name, "confirm") or string.find(name, "check") or string.find(name, "accept")
-					or string.find(name, "buy") or string.find(name, "pay") or string.find(name, "green")
-					or string.find(name, "purchase") or string.find(name, "done") or string.find(name, "submit")
-					or string.find(txt, "confirm") or string.find(txt, "pay") or string.find(txt, "buy")
-					or string.find(txt, "done") or string.find(txt, "checkout") or string.find(txt, "purchase") then
-					pcall(function() firesignal(desc.MouseButton1Click) end)
-					return true
-				end
-				if desc:IsA("ImageButton") then
-					if desc.ImageColor3.G > 0.5 and desc.ImageColor3.R < 0.4 then
-						pcall(function() firesignal(desc.MouseButton1Click) end)
-						return true
-					end
-				end
-				if desc.BackgroundColor3.G > 0.5 and desc.BackgroundColor3.R < 0.4 then
-					pcall(function() firesignal(desc.MouseButton1Click) end)
-					return true
-				end
-			end
-		end
-	end
-	return false
-end
-
-function Breakfast:_orderFromCategories()
-	local tabs = self:_findCategoryTabs()
-	if #tabs > 0 then
-		for _, tab in pairs(tabs) do
-			if not self.Running then return end
-			pcall(function() firesignal(tab.MouseButton1Click) end)
-			task.wait(0.5)
-			local items = self:_findOrderItems()
-			if #items > 0 then
-				pcall(function() firesignal(items[1].MouseButton1Click) end)
-				task.wait(0.3)
-			end
-		end
-	else
-		local items = self:_findOrderItems()
-		if #items > 0 then
-			pcall(function() firesignal(items[1].MouseButton1Click) end)
-			task.wait(0.3)
-		end
-	end
-	task.wait(0.3)
-	self:_clickGreenConfirm()
-end
-
-function Breakfast:_doBreakfast()
+function Breakfast:_orderFromStation(stationName, menu)
 	if not self.Running then return end
+	local net = self:_getNetwork()
+	if not net then return end
+	local orderRemote = net:FindFirstChild("OrderFoodItem")
+	if not orderRemote then return end
 
-	local trayZone = self:_findTrayZone()
-	if trayZone then
-		self:_tpIntoZone(trayZone)
-		task.wait(1)
-	end
-	if not self.Running then return end
-
-	self:_openOrderGui()
+	self:_tpToZone(stationName)
 	task.wait(1)
 	if not self.Running then return end
 
-	self:_orderFromCategories()
-	task.wait(1)
-	if not self.Running then return end
-
-	local payZone = self:_findPayZone()
-	if payZone then
-		self:_tpIntoZone(payZone)
-		task.wait(1)
-	end
-	if not self.Running then return end
-
-	for _ = 1, 15 do
-		if not self.Running then return end
-		if self:_clickGreenConfirm() then break end
-		task.wait(0.3)
-	end
-	task.wait(0.5)
-
-	if not self.Running then return end
-	self:_sitAndEat()
-	task.wait(0.5)
-
-	if not self.Running then return end
-	self:_returnTray()
-end
-
-function Breakfast:_findEatTable()
-	local searchAreas = {}
-	local caf = workspace:FindFirstChild("Cafeteria")
-	if caf then table.insert(searchAreas, caf) end
-	for _, child in pairs(workspace:GetChildren()) do
-		local n = string.lower(child.Name)
-		if string.find(n, "breakfast") or string.find(n, "cafe") or string.find(n, "dining") then
-			table.insert(searchAreas, child)
+	local categoryName = stationName
+	if menu and menu.FoodItems then
+		local items = menu.FoodItems[categoryName]
+		if not items and menu.FoodItems["Breakfast" .. categoryName] then
+			categoryName = "Breakfast" .. categoryName
+			items = menu.FoodItems[categoryName]
+		end
+		if items and #items > 0 then
+			local item = items[math.random(1, #items)]
+			pcall(function() orderRemote:FireServer(categoryName, item.Name) end)
+			task.wait(1)
 		end
 	end
-	table.insert(searchAreas, workspace)
-	for _, area in pairs(searchAreas) do
-		for _, desc in pairs(area:GetDescendants()) do
-			if (desc:IsA("Seat") or desc:IsA("VehicleSeat")) and not desc.Occupant then
-				return desc
+
+	local pp = nil
+	local caf = self:_getCafeteria()
+	if caf then
+		local mainZones = caf:FindFirstChild("MainZones")
+		if mainZones then
+			local zone = mainZones:FindFirstChild(stationName)
+			if zone then
+				pp = zone:FindFirstChildWhichIsA("ProximityPrompt", true)
 			end
 		end
-		if area == workspace then break end
 	end
-	return nil
-end
 
-function Breakfast:_clickFood()
-	for _, gui in pairs(PlayerGui:GetChildren()) do
-		if not gui:IsA("ScreenGui") or not gui.Enabled then continue end
-		for _, desc in pairs(gui:GetDescendants()) do
-			if not desc:IsA("GuiObject") or not desc.Visible then continue end
-			if desc:IsA("TextButton") or desc:IsA("ImageButton") then
-				local name = string.lower(desc.Name)
-				local txt = desc:IsA("TextButton") and string.lower(desc.Text) or ""
-				if string.find(name, "bite") or string.find(name, "eat") or string.find(name, "food")
-					or string.find(txt, "bite") or string.find(txt, "eat")
-					or string.find(name, "yogurt") or string.find(name, "dish") then
-					pcall(function() firesignal(desc.MouseButton1Click) end)
-					return true
+	if pp then
+		pcall(function() fireproximityprompt(pp) end)
+		task.wait(0.5)
+	end
+
+	local cafGui = PlayerGui:FindFirstChild("Cafeteria")
+	if cafGui then
+		local content = cafGui:FindFirstChild("Content")
+		if content then
+			local menus = content:FindFirstChild("Menus") or content:FindFirstChildWhichIsA("Frame")
+			if menus then
+				for _, frame in pairs(menus:GetChildren()) do
+					if frame:IsA("Frame") and frame.Visible then
+						local orderBtn = frame:FindFirstChild("OrderButton")
+						if orderBtn then
+							local foodItems = frame:FindFirstChild("FoodItems")
+							if foodItems then
+								for _, child in pairs(foodItems:GetChildren()) do
+									if child:IsA("Frame") and child:FindFirstChild("Button") then
+										pcall(function() firesignal(child.Button.Activated) end)
+										task.wait(0.3)
+										break
+									end
+								end
+							end
+							task.wait(0.3)
+							pcall(function() firesignal(orderBtn.Activated) end)
+							task.wait(0.5)
+						end
+						local closeBtn = frame:FindFirstChild("Close")
+						if closeBtn then
+							pcall(function() firesignal(closeBtn.MouseButton1Click) end)
+						end
+					end
 				end
 			end
 		end
 	end
-	return false
+end
+
+function Breakfast:_doCheckout()
+	if not self.Running then return end
+	self:_tpToZone("Checkout")
+	task.wait(2)
 end
 
 function Breakfast:_sitAndEat()
 	local root, hum = self:_getRoot()
 	if not root or not hum then return end
+	local caf = self:_getCafeteria()
+	if not caf then return end
 
-	local seat = self:_findEatTable()
-	if seat then
-		root.CFrame = seat.CFrame * CFrame.new(0, 2, 0)
-		task.wait(0.3)
-		pcall(function() seat:Sit(hum) end)
-		task.wait(0.5)
+	for _, desc in pairs(caf:GetDescendants()) do
+		if (desc:IsA("Seat") or desc:IsA("VehicleSeat")) and not desc.Occupant then
+			root.CFrame = desc.CFrame + Vector3.new(0, 2, 0)
+			task.wait(0.3)
+			pcall(function() desc:Sit(hum) end)
+			task.wait(0.5)
+			break
+		end
 	end
 
 	for _ = 1, 30 do
 		if not self.Running then return end
-		if not self:_clickFood() then break end
+		local clicked = false
+		for _, gui in pairs(PlayerGui:GetChildren()) do
+			if not gui:IsA("ScreenGui") or not gui.Enabled then continue end
+			for _, desc in pairs(gui:GetDescendants()) do
+				if not desc:IsA("GuiObject") or not desc.Visible then continue end
+				if desc:IsA("TextButton") or desc:IsA("ImageButton") then
+					local name = string.lower(desc.Name)
+					local txt = desc:IsA("TextButton") and string.lower(desc.Text) or ""
+					if string.find(name, "bite") or string.find(name, "eat")
+						or string.find(txt, "bite") or string.find(txt, "eat") then
+						pcall(function() firesignal(desc.MouseButton1Click) end)
+						clicked = true
+					end
+				end
+			end
+		end
+		if not clicked then break end
 		task.wait(0.8)
 	end
 
@@ -2312,39 +2169,48 @@ end
 function Breakfast:_returnTray()
 	local root = self:_getRoot()
 	if not root then return end
-
+	local caf = self:_getCafeteria()
 	local traySurface = nil
+	if caf then traySurface = caf:FindFirstChild("PlacedTraySurface", true) end
+	if not traySurface then traySurface = workspace:FindFirstChild("PlacedTraySurface", true) end
 	pcall(function()
 		for _, v in next, getnilinstances() do
 			if v.ClassName == "Part" and v.Name == "PlacedTraySurface" then
-				traySurface = v
+				traySurface = traySurface or v
 				break
 			end
 		end
 	end)
+	if not traySurface then return end
+	root.CFrame = traySurface.CFrame + Vector3.new(0, 3, 0)
+	task.wait(0.3)
+	pcall(function() firetouchinterest(root, traySurface, 0) end)
+	task.wait(0.1)
+	pcall(function() firetouchinterest(root, traySurface, 1) end)
+	task.wait(0.5)
+	local pp = traySurface:FindFirstChildOfClass("ProximityPrompt")
+	if pp then pcall(function() fireproximityprompt(pp) end) end
+end
 
-	if not traySurface then
-		local caf = workspace:FindFirstChild("Cafeteria")
-		if caf then
-			traySurface = caf:FindFirstChild("PlacedTraySurface", true)
-		end
-	end
-	if not traySurface then
-		traySurface = workspace:FindFirstChild("PlacedTraySurface", true)
-	end
+function Breakfast:_doBreakfast()
+	if not self.Running then return end
+	local menu = self:_getMenu()
 
-	if traySurface then
-		root.CFrame = traySurface.CFrame * CFrame.new(0, 3, 0)
-		task.wait(0.3)
-		pcall(function() firetouchinterest(root, traySurface, 0) end)
-		task.wait(0.1)
-		pcall(function() firetouchinterest(root, traySurface, 1) end)
+	for _, station in ipairs(self._stations) do
+		if not self.Running then return end
+		self:_orderFromStation(station, menu)
 		task.wait(0.5)
-		local pp = traySurface:FindFirstChildOfClass("ProximityPrompt")
-		if pp then pcall(function() fireproximityprompt(pp) end) end
-		local cd = traySurface:FindFirstChildOfClass("ClickDetector")
-		if cd then pcall(function() fireclickdetector(cd) end) end
 	end
+
+	if not self.Running then return end
+	self:_doCheckout()
+
+	if not self.Running then return end
+	self:_sitAndEat()
+
+	if not self.Running then return end
+	self:_returnTray()
+	self._done = true
 end
 
 function Breakfast:Stop()
